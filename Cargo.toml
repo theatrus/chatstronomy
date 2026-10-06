@@ -29,12 +29,6 @@ async-trait = "0.1"
 mime = "0.3"
 thiserror = "2.0"
 uuid = { version = "1", features = ["serde", "v4"] }
-# Guiding graph rendering. Minimal feature set: PNG bitmap output with the
-# pure-Rust ab_glyph text path so no system font libraries are needed on
-# Windows/ARM release builds (the font itself is embedded from assets/).
-plotters = { version = "0.3", default-features = false, features = ["bitmap_backend", "line_series", "ab_glyph"] }
-# In-memory PNG encoding for the rendered chart (plotters only writes files)
-png = "0.18"
 # Discord bot stack. Serenity 0.12's Rustls backend is stuck on unpatched
 # rustls 0.22 / rustls-webpki 0.102. Use platform TLS for Discord instead
 # (Schannel on Windows; OpenSSL and the system CA store on Linux). Keep
@@ -57,8 +51,11 @@ tokio-util = { version = "0.7", features = ["io"], optional = true }
 # Rustls line independently of Serenity's platform-TLS Discord gateway.
 tokio-tungstenite = { version = "0.30", features = ["rustls-tls-webpki-roots"] }
 futures-util = "0.3"
+# Guiding and autofocus charts: pure Rust, embedded font, in-memory PNG.
+rizzma = { version = "1.13.4", default-features = false }
 
 [dev-dependencies]
+png = "0.18"
 # Deterministic liveness tests advance the Hub's idle deadline without waiting
 # two real minutes.
 tokio = { version = "1", features = ["test-util"] }
