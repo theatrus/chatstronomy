@@ -103,6 +103,29 @@ attachments_2000 = {
     ],
 }
 
+# A pier camera, and a PSF Guard with its own alerts channel.
+guard_channels = [{"id": 41, "device_id": 7, "guild_id": "1000",
+                   "channel_id": "104", "channel_name": "alerts"}]
+devices = {
+    "devices": [
+        {"id": 6, "name": "Pier camera", "kind": "pier_camera", "paired": True,
+         "connected": True, "snapshots": True,
+         "attachments": [{"guild_id": "1000", "guild_name": "Backyard Observatory",
+                          "channels": []}]},
+        {"id": 7, "name": "Home server", "kind": "psf_guard", "paired": True,
+         "connected": False, "snapshots": False,
+         "attachments": [{"guild_id": "1000", "guild_name": "Backyard Observatory",
+                          "channels": guard_channels}]},
+    ],
+}
+guild_devices_1000 = {
+    "devices": [
+        {"id": 7, "name": "Home server", "kind": "psf_guard", "paired": True,
+         "connected": False, "snapshots": False, "owner_name": "atrus",
+         "owned_by_me": True, "channels": guard_channels},
+    ],
+}
+
 variant = sys.argv[1] if len(sys.argv) > 1 else "full"
 if variant == "needs-server":
     telescopes = {"telescopes": [telescopes["telescopes"][1]]}
@@ -117,6 +140,8 @@ elif variant == "empty":
     telescopes = {"telescopes": []}
     attachments_1000 = {"attachments": []}
     attachments_2000 = {"attachments": []}
+    devices = {"devices": []}
+    guild_devices_1000 = {"devices": []}
 elif variant == "long-name":
     session["user"]["username"] = "observatory-operator-with-a-long-discord-name"
 elif variant == "loggedout":
@@ -131,6 +156,9 @@ fixtures = {
     "/api/telescopes": telescopes,
     "/api/guilds/1000/attachments": attachments_1000,
     "/api/guilds/2000/attachments": attachments_2000,
+    "/api/devices": devices,
+    "/api/guilds/1000/devices": guild_devices_1000,
+    "/api/guilds/2000/devices": {"devices": []},
     "/api/guilds/1000/options": options,
     "/api/guilds/2000/options": options,
     "/api/telescopes/2/pairing-token":
