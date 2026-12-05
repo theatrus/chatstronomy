@@ -408,7 +408,8 @@ async function renderAll(tab = ACTIVE_TAB, focusAttachmentId = null) {
     deliveryPanel.appendChild(banner);
   }
   renderMyTelescopes(mine.telescopes, telescopePanel);
-  renderDevices(devices.devices, telescopePanel);
+  renderDevices(devices.devices.filter((d) => d.kind !== "psf_guard"), telescopePanel);
+  renderGuardDevices(devices.devices.filter((d) => d.kind === "psf_guard"), telescopePanel);
   const attachmentRenders = GUILDS.map((g) => renderGuildCard(g, deliveryPanel));
   if (!GUILDS.length) {
     const note = document.createElement("div");
@@ -593,28 +594,156 @@ function renderDevices(devices, target) {
   });
 }
 
+// ---------- PSF Guard (night alerts) ----------
+
+function guardNextStep(d, targets) {
+  if (!d.attachments.length) {
+    if (!targets.length) {
+      return '<div class="next"><span class="step">Next</span>' +
+        '<span class="next-copy">Set up a Discord server first.</span>' +
+        '<button type="button" class="b-open-delivery">' +
+        "Open Discord delivery</button></div>";
+    }
+    return '<div class="next"><span class="step">Next</span>' +
+      '<span class="next-copy">Attach PSF Guard to the servers where your telescopes post.</span></div>';
+  }
+  if (!d.paired) {
+    return '<div class="next"><span class="step">Next</span>' +
+      '<span class="next-copy">Get a pairing code and enter it in PSF Guard under ' +
+      "Settings › Alerts.</span></div>";
+  }
+  return "";
+}
+
+function renderGuardDevices(devices, target) {
+  const card = document.createElement("div");
+  card.className = "card";
+  let html = '<div class="head"><h2>' + ico("bell") + "PSF Guard</h2></div>" +
+    '<p class="hint">Pair <a href="https://github.com/theatrus/psf-guard" target="_blank" rel="noopener">' +
+    "PSF Guard</a> to post its night alerts, such as frames turning bad or a target reaching its goal. " +
+    "An alert about a rig posts in the channels of the telescope paired from the same N.I.N.A. profile, " +
+    "in servers PSF Guard is attached to. Other alerts post in the channels you pick for PSF Guard " +
+    "in Discord delivery. PSF Guard never controls telescope hardware.</p>";
+  if (!devices.length) {
+    html += '<div class="steps"><span><b>1</b> Add PSF Guard</span>' +
+      "<span><b>2</b> Attach it to a server</span>" +
+      "<span><b>3</b> Pair PSF Guard</span></div>";
+  }
+  for (const d of devices) {
+    const attached = new Set(d.attachments.map((a) => a.guild_id));
+    const targets = GUILDS.filter((g) => g.registered && !attached.has(g.id));
+    const servers = d.attachments.length
+      ? '<div class="chips">' + d.attachments.map((a) =>
+          '<span class="chip on">' + esc(a.guild_name || a.guild_id) + "</span>").join("") + "</div>"
+      : '<span class="hint">No servers attached.</span>';
+    const attachControls = targets.length
+      ? '<div class="controls"><select class="pick f-attach">' + targets.map((g) =>
+          '<option value="' + esc(g.id) + '">' + esc(g.name) + "</option>").join("") +
+        '</select><button class="b-attach">Attach to server</button></div>'
+      : "";
+    html +=
+      '<div class="sub guard" data-id="' + d.id + '">' +
+      '<div class="head"><b>' + ico("bell") + esc(d.name) + "</b>" +
+      '<div class="badges">' + (d.paired ? '<span class="badge good">paired</span>'
+                                         : '<span class="badge warn">not paired</span>') +
+      '<button class="' + (d.paired ? "subtle " : "") + 'b-token">' + ico("key") + "Pair PSF Guard…</button>" +
+      "</div></div>" +
+      guardNextStep(d, targets) +
+      '<div class="token-out"></div>' +
+      '<div class="section"><label>' + ico("globe") + "Servers</label>" + servers + attachControls + "</div>" +
+      '<div class="footer-links">' +
+      '<a href="javascript:;" class="b-revoke">Reset PSF Guard access</a>' +
+      '<a href="javascript:;" class="b-delete">Delete PSF Guard</a></div></div>';
+  }
+  html +=
+    '<div class="controls" style="margin-top:.9rem">' +
+    '<input class="name new-guard-name" maxlength="64" placeholder="name (e.g. home server)">' +
+    '<button class="primary b-create-guard">Add PSF Guard</button></div>';
+  card.innerHTML = html;
+  target.appendChild(card);
+
+  card.querySelector(".b-create-guard").onclick = async () => {
+    const name = card.querySelector(".new-guard-name").value.trim();
+    if (!name) return;
+    try {
+      await api("/api/devices", { method: "POST", body: JSON.stringify({ name, kind: "psf_guard" }) });
+      toast("PSF Guard added");
+      renderAll("telescopes");
+    } catch (e) { toast(e.message); }
+  };
+
+  card.querySelectorAll(".guard").forEach((row) => {
+    const base = "/api/devices/" + row.dataset.id;
+    const openDelivery = row.querySelector(".b-open-delivery");
+    if (openDelivery) openDelivery.onclick = () => setActiveTab("delivery", true);
+    const attach = row.querySelector(".b-attach");
+    if (attach) {
+      attach.onclick = async () => {
+        const guild = row.querySelector(".f-attach").value;
+        try {
+          await api(base + "/attach", { method: "POST", body: JSON.stringify({ guild_id: guild }) });
+          toast("Attached");
+          renderAll("telescopes");
+        } catch (e) { toast(e.message); }
+      };
+    }
+    row.querySelector(".b-token").onclick = async () => {
+      try {
+        const out = await api(base + "/pairing-token", { method: "POST" });
+        showToken(row, "key", "Pairing code — single use, valid " +
+          Math.round(out.expires_in_seconds / 60) + " minutes", out.pairing_token,
+          "Shown only once. In PSF Guard, open Settings › Alerts, add a Chatstronomy " +
+          "destination and enter this code. A new code replaces this one. Read the " +
+          hostedPolicyLinks() + " before pairing.");
+      } catch (e) { toast(e.message); }
+    };
+    row.querySelector(".b-revoke").onclick = async () => {
+      if (!confirm("Reset PSF Guard access? PSF Guard stops posting alerts until you " +
+        "pair it again with a new pairing code.")) return;
+      try {
+        await api(base + "/credentials", { method: "DELETE" });
+        toast("PSF Guard access reset");
+        renderAll("telescopes");
+      } catch (e) { toast(e.message); }
+    };
+    row.querySelector(".b-delete").onclick = async () => {
+      if (!confirm("Delete this PSF Guard everywhere? This removes its server " +
+        "links, channels, and credentials.")) return;
+      try {
+        await api(base, { method: "DELETE" });
+        toast("PSF Guard deleted");
+        renderAll("telescopes");
+      } catch (e) { toast(e.message); }
+    };
+  });
+}
+
 function renderCameraAttachments(g, devices, options) {
   // Cameras may share a telescope's channel, so only their own links count
   // as used.
   return devices.map((d) => {
+    const guard = d.kind === "psf_guard";
     const used = d.channels.map((c) => c.channel_id);
     const chips = d.channels.length
       ? '<div class="chips">' + d.channels.map((c) => {
           const name = '#' + c.channel_name;
           return '<span class="chip on">' + esc(name) +
             ' <button type="button" class="rm rm-camera-route" data-route="' + c.id +
-            '" aria-label="Remove ' + esc(name) + ' from camera delivery" title="Remove channel">' +
+            '" aria-label="Remove ' + esc(name) + (guard ? ' from PSF Guard alerts"' : ' from camera delivery"') + ' title="Remove channel">' +
             "✕</button></span>";
         }).join("") + "</div>"
-      : '<span class="hint">No channels selected. Camera images are not posted here.</span>';
+      : guard
+        ? '<span class="hint">No channels selected. Alerts about rigs paired from N.I.N.A. still post in their telescope’s channels.</span>'
+        : '<span class="hint">No channels selected. Camera images are not posted here.</span>';
     const picker = '<div class="controls">' + channelPicker(options, used, "f-camera-chan") +
       '<button class="b-camera-chan"' + (d.channels.length >= 8 ? " disabled" : "") +
       ">Add channel</button></div>";
     const owner = d.owned_by_me ? "" :
       '<span class="sub-note">shared by ' + esc(d.owner_name) + "</span>";
     return '<div class="sub camera-attachment" data-id="' + d.id + '">' +
-      '<div class="head"><b>' + ico("camera") + esc(d.name) + "</b>" + owner +
-      '<div class="badges">' + cameraBadge(d) + '<span class="badge">camera feed</span>' +
+      '<div class="head"><b>' + ico(guard ? "bell" : "camera") + esc(d.name) + "</b>" + owner +
+      '<div class="badges">' + (guard ? '<span class="badge">PSF Guard alerts</span>'
+                                      : cameraBadge(d) + '<span class="badge">camera feed</span>') +
       '<button class="subtle danger b-camera-detach">Detach</button></div></div>' +
       '<div class="section"><label># Channels</label>' + chips + picker + "</div></div>";
   }).join("");
@@ -646,7 +775,7 @@ function bindCameraAttachments(g, el) {
       };
     });
     row.querySelector(".b-camera-detach").onclick = async () => {
-      if (!confirm("Detach this camera? Its channel links on this server will be removed.")) return;
+      if (!confirm("Detach this device? Its channel links on this server will be removed.")) return;
       try {
         await api(base + "/attachments/" + g.id, { method: "DELETE" });
         toast("Detached");
@@ -840,6 +969,7 @@ function ico(name) {
     globe: '<circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>',
     camera: '<path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/>',
     clock: '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',
+    bell: '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>',
     zap: '<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>',
   };
   return '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
@@ -999,8 +1129,8 @@ async function renderAttachments(g, el) {
   }
   html += renderCameraAttachments(g, cameras.devices, options);
   if (!data.attachments.length && !cameras.devices.length) {
-    html += '<p class="hint" style="margin:.8rem 0 0">Nothing attached. Add telescopes and ' +
-      "pier cameras from “Observatory devices”, or use a share code below.</p>";
+    html += '<p class="hint" style="margin:.8rem 0 0">Nothing attached. Add telescopes, ' +
+      "pier cameras and PSF Guard from “Observatory devices”, or use a share code below.</p>";
   }
   html +=
     '<details class="redeem"><summary>Use a share code</summary>' +
@@ -1295,8 +1425,9 @@ mod tests {
         assert!(INDEX_HTML.contains("function showToken(row"));
         assert!(INDEX_HTML.contains("token-head"));
         assert!(INDEX_HTML.contains("b-close"));
-        // One token-out container each in the telescope and camera templates.
-        assert_eq!(INDEX_HTML.matches("class=\"token-out\"").count(), 2);
+        // One token-out container each in the telescope, camera and PSF
+        // Guard templates.
+        assert_eq!(INDEX_HTML.matches("class=\"token-out\"").count(), 3);
     }
 
     #[test]
@@ -1323,6 +1454,21 @@ mod tests {
         assert!(INDEX_HTML.contains("bot_configured"));
         assert!(INDEX_HTML.contains("Discord is not configured"));
         assert!(INDEX_HTML.contains("discord.bot_token"));
+    }
+
+    #[test]
+    fn psf_guard_pairs_like_a_device_and_explains_where_alerts_post() {
+        for text in [
+            "renderGuardDevices(devices.devices.filter((d) => d.kind === \"psf_guard\")",
+            "kind: \"psf_guard\"",
+            "Pair PSF Guard…",
+            "telescope paired from the same N.I.N.A. profile",
+            "Settings › Alerts",
+            "Reset PSF Guard access",
+            "Alerts about rigs paired from N.I.N.A. still post in their telescope’s channels.",
+        ] {
+            assert!(INDEX_HTML.contains(text), "missing {text}");
+        }
     }
 
     #[test]

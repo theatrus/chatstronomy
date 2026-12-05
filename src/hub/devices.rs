@@ -13,6 +13,30 @@ pub const PROTOCOL_VERSION: u32 = 1;
 #[serde(rename_all = "snake_case")]
 pub enum DeviceKind {
     PierCamera,
+    /// PSF Guard's night alerts: text, and at most one image, per alert over
+    /// HTTPS. Never a camera connection, trigger target or slash-command route.
+    PsfGuard,
+}
+
+impl DeviceKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            DeviceKind::PierCamera => "pier_camera",
+            DeviceKind::PsfGuard => "psf_guard",
+        }
+    }
+
+    fn parse(value: &str) -> rusqlite::Result<Self> {
+        match value {
+            "pier_camera" => Ok(DeviceKind::PierCamera),
+            "psf_guard" => Ok(DeviceKind::PsfGuard),
+            other => Err(rusqlite::Error::FromSqlConversionFailure(
+                0,
+                rusqlite::types::Type::Text,
+                format!("unknown device kind {other}").into(),
+            )),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -46,13 +70,12 @@ fn device_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Device> {
         id: row.get(0)?,
         owner_id: row.get(1)?,
         name: row.get(2)?,
-        kind: DeviceKind::PierCamera,
-        paired: row.get(3)?,
+        kind: DeviceKind::parse(&row.get::<_, String>(3)?)?,
+        paired: row.get(4)?,
     })
 }
 
-const DEVICE_COLUMNS: &str =
-    "d.id, d.owner_id, d.name, EXISTS(SELECT 1 FROM device_credentials c WHERE c.device_id=d.id)";
+const DEVICE_COLUMNS: &str = "d.id, d.owner_id, d.name, d.kind, EXISTS(SELECT 1 FROM device_credentials c WHERE c.device_id=d.id)";
 
 impl Db {
     pub fn create_device(
@@ -61,11 +84,10 @@ impl Db {
         name: &str,
         kind: DeviceKind,
     ) -> Result<Device, DbError> {
-        let DeviceKind::PierCamera = kind;
         self.with_conn(|c| {
             c.execute(
-                "INSERT INTO devices(owner_id,name,kind,created_at) VALUES(?1,?2,'pier_camera',?3)",
-                params![owner, name, unix_now()],
+                "INSERT INTO devices(owner_id,name,kind,created_at) VALUES(?1,?2,?3,?4)",
+                params![owner, name, kind.as_str(), unix_now()],
             )?;
             Ok(Device {
                 id: c.last_insert_rowid(),
@@ -113,18 +135,20 @@ impl Db {
     }
 
     /// Consumption and identity-bound credential rotation commit together.
-    /// A lost HTTP response requires a new owner-issued pairing code.
+    /// A lost HTTP response requires a new owner-issued pairing code. A code
+    /// pairs only a client of the device's own kind and stays unused otherwise.
     pub fn pair_device(
         &self,
         token: &str,
         installation: Uuid,
+        kind: DeviceKind,
     ) -> Result<Option<(i64, String)>, DbError> {
         if !token.starts_with("csdp_") || installation.is_nil() {
             return Ok(None);
         }
         self.with_conn(|c| {
             let tx = c.unchecked_transaction()?;
-            let id: Option<i64> = tx.query_row("SELECT device_id FROM device_pairing_tokens WHERE token_hash=?1 AND expires_at>?2",params![hash_token(token),unix_now()],|r|r.get(0)).optional()?;
+            let id: Option<i64> = tx.query_row("SELECT t.device_id FROM device_pairing_tokens t JOIN devices d ON d.id=t.device_id WHERE t.token_hash=?1 AND t.expires_at>?2 AND d.kind=?3",params![hash_token(token),unix_now(),kind.as_str()],|r|r.get(0)).optional()?;
             let Some(id) = id else { return Ok(None) };
             let credential = format!("csdc_{}", super::auth::random_secret());
             tx.execute("INSERT INTO device_credentials(device_id,credential_hash,installation_id,paired_at) VALUES(?1,?2,?3,?4) ON CONFLICT(device_id) DO UPDATE SET credential_hash=excluded.credential_hash,installation_id=excluded.installation_id,paired_at=excluded.paired_at",params![id,hash_token(&credential),installation.to_string(),unix_now()])?;
@@ -134,15 +158,18 @@ impl Db {
         })
     }
 
+    /// A credential authenticates only for its device's kind, so a PSF Guard
+    /// credential cannot open a camera connection and the reverse.
     pub fn authenticate_device(
         &self,
         credential: &str,
         installation: Uuid,
+        kind: DeviceKind,
     ) -> Result<Option<i64>, DbError> {
         if !credential.starts_with("csdc_") {
             return Ok(None);
         }
-        self.with_conn(|c| c.query_row("SELECT device_id FROM device_credentials WHERE credential_hash=?1 AND installation_id=?2",params![hash_token(credential),installation.to_string()],|r|r.get(0)).optional())
+        self.with_conn(|c| c.query_row("SELECT c.device_id FROM device_credentials c JOIN devices d ON d.id=c.device_id WHERE c.credential_hash=?1 AND c.installation_id=?2 AND d.kind=?3",params![hash_token(credential),installation.to_string(),kind.as_str()],|r|r.get(0)).optional())
     }
 
     /// Also removes outstanding pairing codes so revocation cannot be undone by
@@ -233,7 +260,7 @@ impl Db {
             c.prepare(&format!(
                 "SELECT {DEVICE_COLUMNS}, u.username FROM device_attachments a JOIN devices d ON d.id=a.device_id JOIN users u ON u.discord_user_id=d.owner_id WHERE a.guild_id=?1 ORDER BY a.id"
             ))?
-            .query_map([guild], |r| Ok((device_row(r)?, r.get(4)?)))?
+            .query_map([guild], |r| Ok((device_row(r)?, r.get(5)?)))?
             .collect()
         })
     }
@@ -265,27 +292,35 @@ mod tests {
         let installation = Uuid::new_v4();
         let token = db.issue_device_token(d.id).unwrap();
         assert!(db.consume_pairing_token(&token).unwrap().is_none());
-        let (id, key) = db.pair_device(&token, installation).unwrap().unwrap();
+        let (id, key) = db
+            .pair_device(&token, installation, DeviceKind::PierCamera)
+            .unwrap()
+            .unwrap();
         assert_eq!(id, d.id);
-        assert!(db.pair_device(&token, installation).unwrap().is_none());
+        assert!(
+            db.pair_device(&token, installation, DeviceKind::PierCamera)
+                .unwrap()
+                .is_none()
+        );
         assert_eq!(
-            db.authenticate_device(&key, installation).unwrap(),
+            db.authenticate_device(&key, installation, DeviceKind::PierCamera)
+                .unwrap(),
             Some(id)
         );
         assert!(
-            db.authenticate_device(&key, Uuid::new_v4())
+            db.authenticate_device(&key, Uuid::new_v4(), DeviceKind::PierCamera)
                 .unwrap()
                 .is_none()
         );
         let replacement = db.issue_device_token(id).unwrap();
         db.revoke_device(id).unwrap();
         assert!(
-            db.authenticate_device(&key, installation)
+            db.authenticate_device(&key, installation, DeviceKind::PierCamera)
                 .unwrap()
                 .is_none()
         );
         assert!(
-            db.pair_device(&replacement, installation)
+            db.pair_device(&replacement, installation, DeviceKind::PierCamera)
                 .unwrap()
                 .is_none()
         );
@@ -297,7 +332,11 @@ mod tests {
         let old = db.issue_device_token(d.id).unwrap();
         let current = db.issue_device_token(d.id).unwrap();
         let installation = Uuid::new_v4();
-        assert!(db.pair_device(&old, installation).unwrap().is_none());
+        assert!(
+            db.pair_device(&old, installation, DeviceKind::PierCamera)
+                .unwrap()
+                .is_none()
+        );
         db.with_conn(|c| {
             c.execute(
                 "UPDATE device_pairing_tokens SET expires_at=?1",
@@ -306,19 +345,68 @@ mod tests {
             .map(|_| ())
         })
         .unwrap();
-        assert!(db.pair_device(&current, installation).unwrap().is_none());
-        let token = db.issue_device_token(d.id).unwrap();
-        let (_, key) = db.pair_device(&token, installation).unwrap().unwrap();
-        let token = db.issue_device_token(d.id).unwrap();
-        let (_, new_key) = db.pair_device(&token, installation).unwrap().unwrap();
         assert!(
-            db.authenticate_device(&key, installation)
+            db.pair_device(&current, installation, DeviceKind::PierCamera)
+                .unwrap()
+                .is_none()
+        );
+        let token = db.issue_device_token(d.id).unwrap();
+        let (_, key) = db
+            .pair_device(&token, installation, DeviceKind::PierCamera)
+            .unwrap()
+            .unwrap();
+        let token = db.issue_device_token(d.id).unwrap();
+        let (_, new_key) = db
+            .pair_device(&token, installation, DeviceKind::PierCamera)
+            .unwrap()
+            .unwrap();
+        assert!(
+            db.authenticate_device(&key, installation, DeviceKind::PierCamera)
                 .unwrap()
                 .is_none()
         );
         db.delete_device(d.id).unwrap();
         assert!(
-            db.authenticate_device(&new_key, installation)
+            db.authenticate_device(&new_key, installation, DeviceKind::PierCamera)
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn a_code_pairs_and_a_credential_authenticates_only_its_own_kind() {
+        let (db, camera) = fixture();
+        let guard = db.create_device(1, "Guard", DeviceKind::PsfGuard).unwrap();
+        assert_eq!(
+            db.get_device(guard.id).unwrap().unwrap().kind,
+            DeviceKind::PsfGuard
+        );
+        let installation = Uuid::new_v4();
+        let token = db.issue_device_token(camera.id).unwrap();
+        // The wrong kind leaves the code unused.
+        assert!(
+            db.pair_device(&token, installation, DeviceKind::PsfGuard)
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            db.pair_device(&token, installation, DeviceKind::PierCamera)
+                .unwrap()
+                .is_some()
+        );
+        let token = db.issue_device_token(guard.id).unwrap();
+        let (id, key) = db
+            .pair_device(&token, installation, DeviceKind::PsfGuard)
+            .unwrap()
+            .unwrap();
+        assert_eq!(id, guard.id);
+        assert_eq!(
+            db.authenticate_device(&key, installation, DeviceKind::PsfGuard)
+                .unwrap(),
+            Some(guard.id)
+        );
+        assert!(
+            db.authenticate_device(&key, installation, DeviceKind::PierCamera)
                 .unwrap()
                 .is_none()
         );

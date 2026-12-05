@@ -331,6 +331,31 @@ const MIGRATIONS: &[&str] = &[
     INSERT INTO device_attachments(device_id, guild_id, attached_by, created_at)
         SELECT DISTINCT dc.device_id, dc.guild_id, d.owner_id, d.created_at
         FROM device_channels dc JOIN devices d ON d.id = dc.device_id;",
+    // V14: PSF Guard is a second feed-only device kind. SQLite cannot alter
+    // a CHECK, so the table is rebuilt. An alert can post in a telescope's
+    // channels rather than the device's own, so its receipts record the
+    // channel itself instead of a device route.
+    "CREATE TABLE devices_v14 (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        owner_id INTEGER NOT NULL REFERENCES users(discord_user_id),
+        name TEXT NOT NULL CHECK(length(name) BETWEEN 1 AND 64),
+        kind TEXT NOT NULL CHECK(kind IN ('pier_camera', 'psf_guard')),
+        created_at INTEGER NOT NULL,
+        UNIQUE(owner_id, name)
+    ) STRICT;
+    INSERT INTO devices_v14 (id, owner_id, name, kind, created_at)
+        SELECT id, owner_id, name, kind, created_at FROM devices;
+    DROP TABLE devices;
+    ALTER TABLE devices_v14 RENAME TO devices;
+    CREATE TABLE device_alert_targets (
+        device_id INTEGER NOT NULL,
+        event_id TEXT NOT NULL,
+        guild_id INTEGER NOT NULL,
+        channel_id INTEGER NOT NULL,
+        delivered_at INTEGER,
+        PRIMARY KEY(device_id, event_id, channel_id),
+        FOREIGN KEY(device_id, event_id) REFERENCES device_events(device_id, event_id) ON DELETE CASCADE
+    ) STRICT;",
 ];
 
 #[derive(Debug, thiserror::Error)]
@@ -561,6 +586,60 @@ mod tests {
             .collect::<Result<_, _>>()
             .unwrap();
         assert_eq!(rows, vec![(1, 100, 1, 5), (1, 200, 1, 5)]);
+    }
+
+    #[test]
+    fn upgrade_to_v14_keeps_cameras_and_their_links() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.pragma_update(None, "foreign_keys", "OFF").unwrap();
+        for (i, sql) in MIGRATIONS.iter().take(13).enumerate() {
+            conn.execute_batch(&format!(
+                "BEGIN;\n{sql}\nPRAGMA user_version = {};\nCOMMIT;",
+                i + 1
+            ))
+            .unwrap();
+        }
+        conn.execute_batch(
+            "INSERT INTO users (discord_user_id, username, created_at, last_auth_at)
+                 VALUES (1, 'owner', 0, 0);
+             INSERT INTO guilds (guild_id, name, registered_by, created_at, updated_at)
+                 VALUES (100, 'a', 1, 0, 0);
+             INSERT INTO devices (owner_id, name, kind, created_at)
+                 VALUES (1, 'Pier', 'pier_camera', 5);
+             INSERT INTO device_credentials (device_id, credential_hash, installation_id, paired_at)
+                 VALUES (1, 'hash', 'install', 7);
+             INSERT INTO device_attachments (device_id, guild_id, attached_by, created_at)
+                 VALUES (1, 100, 1, 5);
+             INSERT INTO device_channels (device_id, guild_id, channel_id, channel_name)
+                 VALUES (1, 100, 10, 'x');",
+        )
+        .unwrap();
+        migrate(&conn).unwrap();
+        conn.pragma_update(None, "foreign_keys", "ON").unwrap();
+        let violation: Option<String> = conn
+            .query_row("PRAGMA foreign_key_check", [], |r| r.get(0))
+            .optional()
+            .unwrap();
+        assert_eq!(violation, None);
+        let kinds: (String, i64, i64) = conn
+            .query_row(
+                "SELECT d.kind, (SELECT count(*) FROM device_channels), (SELECT count(*) FROM device_credentials) FROM devices d",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(kinds, ("pier_camera".into(), 1, 1));
+        conn.execute(
+            "INSERT INTO devices (owner_id, name, kind, created_at) VALUES (1, 'Guard', 'psf_guard', 9)",
+            [],
+        )
+        .unwrap();
+        // Deleting a device still removes its links.
+        conn.execute("DELETE FROM devices WHERE id=1", []).unwrap();
+        let left: i64 = conn
+            .query_row("SELECT count(*) FROM device_channels", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(left, 0);
     }
 
     #[test]

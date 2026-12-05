@@ -3,7 +3,7 @@
 
 use super::{
     db::{Db, DbError, unix_now},
-    devices::PROTOCOL_VERSION,
+    devices::{DeviceKind, PROTOCOL_VERSION},
     server::HubState,
 };
 use axum::{
@@ -171,6 +171,23 @@ struct SnapshotRequest {
 }
 
 impl DeviceConnections {
+    /// False while Discord asked the Hub to wait, for this channel or globally.
+    pub(crate) fn discord_allows(&self, channel: i64) -> bool {
+        self.1.lock().is_ok_and(|mut limits| limits.allows(channel))
+    }
+
+    /// Records Discord's rate-limit and refusal headers for later posts.
+    pub(crate) fn discord_observe(
+        &self,
+        channel: i64,
+        status: reqwest::StatusCode,
+        headers: &HeaderMap,
+    ) {
+        if let Ok(mut limits) = self.1.lock() {
+            limits.observe(channel, status, headers);
+        }
+    }
+
     pub async fn configure(&self, id: i64, rules: CameraTriggerRules) -> Result<(), &'static str> {
         if !rules.valid() {
             return Err("Use 0–1440 minutes, 1–3 images, and 60–600 seconds spacing");
@@ -540,7 +557,7 @@ impl TimelapseLease {
         !*self.closed.borrow()
             && state
                 .db
-                .authenticate_device(&self.credential, self.installation)
+                .authenticate_device(&self.credential, self.installation, DeviceKind::PierCamera)
                 .ok()
                 .flatten()
                 == Some(self.id)
@@ -577,7 +594,11 @@ pub async fn timelapse_upload(State(state): State<HubState>, request: Request) -
     else {
         return StatusCode::UNAUTHORIZED.into_response();
     };
-    let Ok(Some(id)) = state.db.authenticate_device(credential, installation) else {
+    let Ok(Some(id)) =
+        state
+            .db
+            .authenticate_device(credential, installation, DeviceKind::PierCamera)
+    else {
         return StatusCode::UNAUTHORIZED.into_response();
     };
     let Some(event_id) = value("x-event-id")
@@ -711,7 +732,11 @@ async fn session(state: HubState, mut socket: WebSocket, ip: String) {
         .await;
         return;
     }
-    let Ok(Some(id)) = state.db.authenticate_device(&credential, installation_id) else {
+    let Ok(Some(id)) =
+        state
+            .db
+            .authenticate_device(&credential, installation_id, DeviceKind::PierCamera)
+    else {
         state.limits.direct_auth.check(&ip);
         let _ = send(
             &mut socket,
@@ -804,7 +829,7 @@ async fn run(
         // Recheck durable authority, not just the original handshake.
         if state
             .db
-            .authenticate_device(credential, installation)
+            .authenticate_device(credential, installation, DeviceKind::PierCamera)
             .ok()
             .flatten()
             != Some(id)
@@ -957,12 +982,12 @@ impl Db {
         &self,
         camera: i64,
     ) -> Result<Vec<(i64, String)>, DbError> {
-        self.with_conn(|c|c.prepare("SELECT DISTINCT t.id,t.name FROM telescopes t JOIN devices d ON d.owner_id=t.owner_id JOIN device_channels dc ON dc.device_id=d.id JOIN telescope_channels tc ON tc.telescope_id=t.id AND tc.channel_id=dc.channel_id AND tc.guild_id=dc.guild_id WHERE d.id=?1 ORDER BY t.id LIMIT 16")?
+        self.with_conn(|c|c.prepare("SELECT DISTINCT t.id,t.name FROM telescopes t JOIN devices d ON d.owner_id=t.owner_id JOIN device_channels dc ON dc.device_id=d.id JOIN telescope_channels tc ON tc.telescope_id=t.id AND tc.channel_id=dc.channel_id AND tc.guild_id=dc.guild_id WHERE d.id=?1 AND d.kind='pier_camera' ORDER BY t.id LIMIT 16")?
             .query_map([camera],|r|Ok((r.get(0)?,r.get(1)?)))?.collect())
     }
     fn trigger_devices(&self, telescope_id: i64) -> Result<Vec<i64>, DbError> {
         self.with_conn(|c| {
-            c.prepare("SELECT DISTINCT d.id FROM devices d JOIN telescopes t ON t.owner_id=d.owner_id JOIN device_channels dc ON dc.device_id=d.id JOIN telescope_channels tc ON tc.telescope_id=t.id AND tc.channel_id=dc.channel_id AND tc.guild_id=dc.guild_id WHERE t.id=?1")?
+            c.prepare("SELECT DISTINCT d.id FROM devices d JOIN telescopes t ON t.owner_id=d.owner_id JOIN device_channels dc ON dc.device_id=d.id JOIN telescope_channels tc ON tc.telescope_id=t.id AND tc.channel_id=dc.channel_id AND tc.guild_id=dc.guild_id WHERE t.id=?1 AND d.kind='pier_camera'")?
                 .query_map([telescope_id], |r|r.get(0))?.collect()
         })
     }
@@ -1287,7 +1312,10 @@ mod tests {
         db.add_device_channel(device.id, 10, 100, "pier").unwrap();
         let installation = Uuid::new_v4();
         let token = db.issue_device_token(device.id).unwrap();
-        let (_, credential) = db.pair_device(&token, installation).unwrap().unwrap();
+        let (_, credential) = db
+            .pair_device(&token, installation, DeviceKind::PierCamera)
+            .unwrap()
+            .unwrap();
         let mut config = HubConfig::default();
         config.discord.base_url = discord;
         config.discord.bot_token = "mock-token".into();
