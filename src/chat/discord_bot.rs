@@ -2164,7 +2164,8 @@ mod tests {
             let command = cameras.subcommands.iter().find(|c| c.name == name).unwrap();
             // Optional options must follow required ones.
             let camera = command.parameters.last().unwrap();
-            assert_eq!((camera.name, camera.required), ("camera", false));
+            assert_eq!(camera.name, "camera");
+            assert!(!camera.required);
             assert!(command.description.as_ref().unwrap().chars().count() <= 100);
             assert!(
                 command
