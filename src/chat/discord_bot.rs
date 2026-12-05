@@ -2164,7 +2164,7 @@ mod tests {
             let command = cameras.subcommands.iter().find(|c| c.name == name).unwrap();
             // Optional options must follow required ones.
             let camera = command.parameters.last().unwrap();
-            assert_eq!((camera.name.as_str(), camera.required), ("camera", false));
+            assert_eq!((camera.name, camera.required), ("camera", false));
             assert!(command.description.as_ref().unwrap().chars().count() <= 100);
             assert!(
                 command
@@ -2240,7 +2240,10 @@ mod tests {
             }))
             .unwrap();
             let reply = command_reply("Test rig", "Request", Ok(response));
-            let content = reply.content.unwrap();
+            let response =
+                reply.to_slash_initial_response(serenity::CreateInteractionResponseMessage::new());
+            let payload = serde_json::to_value(response).unwrap();
+            let content = payload["content"].as_str().unwrap();
             assert!(content.starts_with("⏳"));
             assert!(content.contains(message));
             assert!(content.contains("completion not yet confirmed"));
@@ -2266,8 +2269,11 @@ mod tests {
             }),
         ] {
             let reply = command_reply("Test rig", "Change filter", result);
-            assert_eq!(reply.ephemeral, Some(true));
-            let content = reply.content.unwrap();
+            let response =
+                reply.to_slash_initial_response(serenity::CreateInteractionResponseMessage::new());
+            let payload = serde_json::to_value(response).unwrap();
+            assert_eq!(payload["flags"], serenity::MessageFlags::EPHEMERAL.bits());
+            let content = payload["content"].as_str().unwrap();
             assert!(content.starts_with("❌"));
             assert!(content.contains(reason));
             assert!(!content.contains('✅'));
