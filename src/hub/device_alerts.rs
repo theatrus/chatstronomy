@@ -255,6 +255,41 @@ impl Db {
         })
     }
 
+    /// Forget a channel the alert no longer posts in, so a retry does not
+    /// wait for it.
+    fn drop_alert_channel(&self, device: i64, event: Uuid, channel: i64) -> Result<(), DbError> {
+        self.with_conn(|c| {
+            c.execute(
+                "DELETE FROM device_alert_targets
+                 WHERE device_id=?1 AND event_id=?2 AND channel_id=?3 AND delivered_at IS NULL",
+                params![device, event.to_string(), channel],
+            )
+            .map(|_| ())
+        })
+    }
+
+    /// Whether the alert posted in any channel. When it posted nowhere and
+    /// waits for no channel, its record is removed, so a retry after the
+    /// owner picks a channel posts it.
+    fn alert_posted_anywhere(&self, device: i64, event: Uuid) -> Result<bool, DbError> {
+        self.with_conn(|c| {
+            let tx = c.unchecked_transaction()?;
+            let targets: i64 = tx.query_row(
+                "SELECT COUNT(*) FROM device_alert_targets WHERE device_id=?1 AND event_id=?2",
+                params![device, event.to_string()],
+                |r| r.get(0),
+            )?;
+            if targets == 0 {
+                tx.execute(
+                    "DELETE FROM device_events WHERE device_id=?1 AND event_id=?2",
+                    params![device, event.to_string()],
+                )?;
+            }
+            tx.commit()?;
+            Ok(targets > 0)
+        })
+    }
+
     fn alert_delivered(&self, device: i64, event: Uuid, channel: i64) -> Result<(), DbError> {
         self.with_conn(|c| {
             c.execute(
@@ -365,11 +400,19 @@ pub(crate) async fn deliver(
     for channel in pending {
         // Recheck the route right before posting: the owner may have removed
         // the channel, revoked the telescope or detached PSF Guard meanwhile.
-        let Some(target) = current(state)
-            .ok()
-            .and_then(|now| now.into_iter().find(|t| t.channel == channel))
-        else {
+        let Ok(now) = current(state) else {
             delivered = false;
+            continue;
+        };
+        let Some(target) = now.into_iter().find(|t| t.channel == channel) else {
+            // The channel no longer takes this alert: stop waiting for it.
+            if state
+                .db
+                .drop_alert_channel(device, alert.event_id, channel)
+                .is_err()
+            {
+                delivered = false;
+            }
             continue;
         };
         if !state.device_connections.discord_allows(channel)
@@ -432,7 +475,16 @@ pub(crate) async fn deliver(
             delivered = false;
         }
     }
-    if delivered { "delivered" } else { "retry" }
+    if !delivered {
+        return "retry";
+    }
+    // Every channel the alert was meant for may have been removed before
+    // it posted anywhere.
+    match state.db.alert_posted_anywhere(device, alert.event_id) {
+        Ok(true) => "delivered",
+        Ok(false) => "no_destinations",
+        Err(_) => "retry",
+    }
 }
 
 #[cfg(test)]

@@ -15,6 +15,8 @@ const PROFILE: &str = "6F3A2B1C-0D4E-4F5A-8B9C-1D2E3F4A5B6C";
 #[derive(Default)]
 struct Posts {
     by_channel: HashMap<i64, Vec<String>>,
+    /// Channels the fake Discord refuses.
+    failing: Vec<i64>,
 }
 
 struct Checker;
@@ -56,9 +58,11 @@ async fn harness() -> Harness {
         Path(channel): Path<i64>,
         body: Bytes,
     ) -> StatusCode {
+        let mut posts = posts.lock().unwrap();
+        if posts.failing.contains(&channel) {
+            return StatusCode::INTERNAL_SERVER_ERROR;
+        }
         posts
-            .lock()
-            .unwrap()
             .by_channel
             .entry(channel)
             .or_default()
@@ -238,6 +242,40 @@ async fn without_any_channel_nothing_is_recorded_and_a_retry_posts_later() {
     let (_, reply) = h.send(&body).await;
     assert_eq!(reply["status"], "delivered");
     assert_eq!(h.channels(), vec![101]);
+}
+
+#[tokio::test]
+async fn a_retry_skips_channels_removed_since_and_posts_in_none_twice() {
+    let h = harness().await;
+    h.state
+        .db
+        .add_device_channel(h.device, 10, 101, "alerts-2")
+        .unwrap();
+    h.posts.lock().unwrap().failing.push(101);
+    let body = alert(None);
+    assert_eq!(h.send(&body).await.1["status"], "retry");
+    assert_eq!(h.channels(), vec![100]);
+    // The owner removes the refusing channel: the retry finishes without it
+    // and does not post in channel 100 again.
+    let route = h.state.db.device_channels(h.device).unwrap()[1].id;
+    h.state.db.delete_device_channel(h.device, route).unwrap();
+    assert_eq!(h.send(&body).await.1["status"], "delivered");
+    assert_eq!(h.posts.lock().unwrap().by_channel[&100].len(), 1);
+
+    // An alert whose only channel is removed before it posts is forgotten,
+    // so it posts once a channel is picked.
+    h.posts.lock().unwrap().failing.push(100);
+    let body = alert(None);
+    assert_eq!(h.send(&body).await.1["status"], "retry");
+    let route = h.state.db.device_channels(h.device).unwrap()[0].id;
+    h.state.db.delete_device_channel(h.device, route).unwrap();
+    assert_eq!(h.send(&body).await.1["status"], "no_destinations");
+    h.state
+        .db
+        .add_device_channel(h.device, 10, 102, "alerts-3")
+        .unwrap();
+    assert_eq!(h.send(&body).await.1["status"], "delivered");
+    assert_eq!(h.channels(), vec![100, 102]);
 }
 
 #[tokio::test]
