@@ -316,6 +316,18 @@ async fn a_thumbnail_is_attached_as_the_embed_image() {
 }
 
 #[tokio::test]
+async fn a_stacks_refreshed_summary_posts_like_any_alert() {
+    let h = harness().await;
+    let mut body = alert(Some(PROFILE));
+    body["kind"] = json!("stacks_refreshed");
+    body["title"] = json!("M31: stacks refreshed");
+    body["message"] = json!("M31 (Autumn) gained 1h 20m and now has 4h 10m: Ha 3h 20m (+1h 20m).");
+    assert_eq!(h.send(&body).await.1["status"], "delivered");
+    assert_eq!(h.channels(), vec![300]);
+    assert!(h.body(300).contains("M31: stacks refreshed"));
+}
+
+#[tokio::test]
 async fn malformed_or_stale_alerts_are_refused_without_posting() {
     let h = harness().await;
     let mut stale = alert(Some(PROFILE));

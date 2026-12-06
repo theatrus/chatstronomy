@@ -39,6 +39,8 @@ const MAX_AGE: i64 = 24 * 3600;
 pub enum AlertKind {
     FramesTurningBad,
     GoalReached,
+    /// A night's frames were stacked: one target, or a summary of several.
+    StacksRefreshed,
     /// Sent from PSF Guard's Send test button.
     Test,
 }
