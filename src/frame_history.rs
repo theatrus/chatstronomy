@@ -97,8 +97,10 @@ mod tests {
     use super::*;
 
     fn image() -> ImageMetadata {
-        let history: crate::images::ImageHistoryResponse =
-            serde_json::from_str(include_str!("../example_image-history.json")).unwrap();
+        let history: crate::images::ImageHistoryResponse = serde_json::from_str(include_str!(
+            "../tests/fixtures/nina/example_image-history.json"
+        ))
+        .unwrap();
         let mut image = history.response.into_iter().next().unwrap();
         image.image_type = "LIGHT".into();
         image.hfr = 1.5;

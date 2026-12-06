@@ -241,8 +241,8 @@ mod tests {
 
     #[test]
     fn test_parse_guider_graph_file() {
-        let json = std::fs::read_to_string("example_guider_graph.json").unwrap();
-        let parsed: GuiderGraphResponse = serde_json::from_str(&json).unwrap();
+        let json = include_str!("../tests/fixtures/nina/example_guider_graph.json");
+        let parsed: GuiderGraphResponse = serde_json::from_str(json).unwrap();
         assert!(parsed.success);
         let history = &parsed.response;
         assert!(history.has_graph_data());

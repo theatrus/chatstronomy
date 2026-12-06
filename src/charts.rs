@@ -742,8 +742,8 @@ mod tests {
     use crate::guider::GuiderGraphResponse;
 
     fn sample_history() -> GuideStepsHistory {
-        let json = std::fs::read_to_string("example_guider_graph.json").unwrap();
-        let parsed: GuiderGraphResponse = serde_json::from_str(&json).unwrap();
+        let json = include_str!("../tests/fixtures/nina/example_guider_graph.json");
+        let parsed: GuiderGraphResponse = serde_json::from_str(json).unwrap();
         parsed.response
     }
 
@@ -824,8 +824,8 @@ mod tests {
     }
 
     fn sample_autofocus() -> AutofocusData {
-        let json = std::fs::read_to_string("example_last_af.json").unwrap();
-        let parsed: crate::autofocus::AutofocusResponse = serde_json::from_str(&json).unwrap();
+        let json = include_str!("../tests/fixtures/nina/example_last_af.json");
+        let parsed: crate::autofocus::AutofocusResponse = serde_json::from_str(json).unwrap();
         parsed.response
     }
 
@@ -839,8 +839,8 @@ mod tests {
 
     #[test]
     fn test_render_modern_hocus_focus_fractional_positions() {
-        let json = std::fs::read_to_string("example_last_af_hocus_modern.json").unwrap();
-        let parsed: crate::autofocus::AutofocusResponse = serde_json::from_str(&json).unwrap();
+        let json = include_str!("../tests/fixtures/nina/example_last_af_hocus_modern.json");
+        let parsed: crate::autofocus::AutofocusResponse = serde_json::from_str(json).unwrap();
         assert!(
             (parsed.response.calculated_focus_point.position - 4188.955065493704).abs() < 1e-12
         );
@@ -884,8 +884,8 @@ mod tests {
 
     #[test]
     fn test_render_autofocus_ignores_nonfinite_measurement_error() {
-        let json = std::fs::read_to_string("example_last_af_hocus_modern.json").unwrap();
-        let mut value: serde_json::Value = serde_json::from_str(&json).unwrap();
+        let json = include_str!("../tests/fixtures/nina/example_last_af_hocus_modern.json");
+        let mut value: serde_json::Value = serde_json::from_str(json).unwrap();
         value["Response"]["MeasurePoints"][0]["Error"] = serde_json::json!("Infinity");
         let parsed: crate::autofocus::AutofocusResponse = serde_json::from_value(value).unwrap();
 
