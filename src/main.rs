@@ -60,7 +60,7 @@ enum Commands {
 
 #[tokio::main]
 async fn main() {
-    let result = match Cli::parse().command {
+    let result: Result<(), Box<dyn std::error::Error>> = match Cli::parse().command {
         Commands::Licenses => {
             println!(
                 "Chatstronomy — Apache License 2.0\n\n{}\n\nLiberation Sans — SIL Open Font License 1.1\n\n{}",

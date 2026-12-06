@@ -44,6 +44,9 @@ Feed-only observatory devices such as
 add, attach to a server, pick channels, then pair. They pair separately from
 telescopes. See [device pairing and protocol](DEVICE_PROTOCOL.md). These devices
 never enter telescope command routing or inherit N.I.N.A. control permissions.
+[PSF Guard](https://github.com/theatrus/psf-guard) pairs the same way to post
+its night alerts in the channels of the telescope each alert is about. See
+[PSF Guard alerts](DEVICE_PROTOCOL.md#psf-guard-alerts-pairing-v1--https).
 
 ## Local hardware-control consent
 

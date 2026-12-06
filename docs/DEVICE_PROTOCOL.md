@@ -369,3 +369,71 @@ historical backfill. It holds one bounded queued clip, retries an active clip at
 most three times, and drops pending bytes on settings, pause, shutdown, or capture
 session changes. Files exceeding the cap stay local and produce a visible
 diagnostic; the original movie is never resized, deleted, or overwritten.
+
+## PSF Guard alerts (pairing v1 + HTTPS)
+
+[PSF Guard](https://github.com/theatrus/psf-guard) sends night alerts, such as
+frames turning bad or a target reaching its goal. It is a `psf_guard` device:
+add it under **PSF Guard** on the **Observatory devices** tab, attach it to the
+servers where your telescopes post, and choose **Pair PSF Guard…**. In PSF
+Guard, open **Settings › Alerts**, add a Chatstronomy destination and enter the
+code. PSF Guard pairs with `POST /v1/devices/pair` and `"kind":"psf_guard"`. A
+code pairs only a client of its device's kind, and a credential authenticates
+only for that kind: a PSF Guard credential cannot open a camera connection, and
+a camera credential cannot post alerts.
+
+PSF Guard holds no WebSocket. It posts each alert as JSON to
+`/v1/devices/alerts` over HTTPS, at most 720 KiB:
+
+```text
+Authorization: Bearer <device credential>
+X-Installation-ID: <paired installation UUID>
+Content-Type: application/json
+```
+
+```json
+{
+  "protocol_version": 1,
+  "event_id": "0d3b9a8e-6f0c-5d7e-9a1b-2c3d4e5f6a7b",
+  "kind": "frames_turning_bad",
+  "occurred_at": "2026-12-05T04:12:00Z",
+  "title": "NGC 7000 – North America: Ha frames are failing",
+  "message": "The last 3 Ha frames failed screening.\nMain reason: Clouds.",
+  "profile_id": "6f3a2b1c-0d4e-4f5a-8b9c-1d2e3f4a5b6c",
+  "link": "https://guard.example.net/sequence/7",
+  "jpeg_base64": null
+}
+```
+
+Kinds are `frames_turning_bad`, `goal_reached` and `test`. The title is at most
+200 printable characters and the message at most 2000, with line breaks
+allowed. `occurred_at` is the newest frame's capture time and must be within
+the last 24 hours. `profile_id` is the N.I.N.A. profile GUID of the rig the
+alert is about, with or without braces. `link` is shown as the message's title
+link; the Hub never fetches it. `jpeg_base64` is an optional preview of the
+newest frame with the same envelope limits as camera images. Unknown fields are
+rejected.
+
+Where an alert posts:
+
+1. When `profile_id` matches a telescope of the same owner paired from that
+   profile and not revoked, the alert posts in that telescope's channels, but
+   only in servers PSF Guard is attached to.
+2. Otherwise it posts in the channels chosen for PSF Guard in **Discord
+   delivery**.
+3. A `test` alert without a profile goes to PSF Guard's own channels. When it
+   has none, it goes to every telescope channel an alert could reach, so the
+   owner can see where alerts will appear.
+
+An alert posts in at most eight channels. Discord mentions are disabled.
+
+The response is `{"status":"...","retry_after_seconds":N}`. `delivered` means
+every channel accepted it. `retry` and `rate_limited` ask PSF Guard to send the
+**same event** again after at least 60 seconds; channels that accepted it are
+not posted again. `no_destinations` means no channel matched; nothing is
+recorded, so the same alert posts once a channel is chosen. `invalid_event`,
+`invalid_image` and `event_conflict` (the same `event_id` with different
+content) are terminal. Invalid credentials get 401. Alerts share the device
+event limit of 12 requests per minute. There is no per-device cooldown: alerts
+are rare and each one matters. Receipts are kept for seven days, as for camera
+events.

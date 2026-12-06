@@ -2213,7 +2213,12 @@ mod tests {
         let paired: serde_json::Value = paired.json().await.unwrap();
         let credential = paired["credential"].as_str().unwrap();
         assert_eq!(
-            db.authenticate_device(credential, installation).unwrap(),
+            db.authenticate_device(
+                credential,
+                installation,
+                super::super::devices::DeviceKind::PierCamera
+            )
+            .unwrap(),
             Some(id)
         );
         assert_eq!(
@@ -2261,9 +2266,13 @@ mod tests {
             204
         );
         assert!(
-            db.authenticate_device(credential, installation)
-                .unwrap()
-                .is_none()
+            db.authenticate_device(
+                credential,
+                installation,
+                super::super::devices::DeviceKind::PierCamera
+            )
+            .unwrap()
+            .is_none()
         );
         assert_eq!(
             client

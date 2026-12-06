@@ -23,9 +23,7 @@ reqwest = { version = "0.13", features = ["json", "multipart", "query", "form", 
 base64 = "0.23"
 clap = { version = "4", features = ["derive"] }
 chrono = { version = "0.4", features = ["serde"] }
-# 0.19.1 uses imbl 7.0.2 / imbl-sized-chunks 0.2.0, fixing
-# RUSTSEC-2026-0292 without a local patch or audit exception.
-matrix-sdk = { version = "0.19.1", features = ["markdown"] }
+matrix-sdk = { version = "0.20", features = ["markdown"] }
 url = "2.5"
 async-trait = "0.1"
 mime = "0.3"
@@ -42,14 +40,14 @@ png = "0.18"
 # (Schannel on Windows; OpenSSL and the system CA store on Linux). Keep
 # Poise's normal non-TLS defaults without re-enabling Serenity's old Rustls.
 serenity = { version = "0.12", default-features = false, features = ["client", "gateway", "native_tls_backend", "model", "cache", "http", "builder", "utils"] }
-poise = { version = "0.6", default-features = false, features = ["cache", "chrono", "handle_panics"] }
+poise = { version = "0.7", default-features = false, features = ["cache", "chrono", "handle_panics"] }
 # SQLite bundled to avoid libsqlite3 dependency issues on Windows CI/releases
-libsqlite3-sys = { version = "0", features = ["bundled"] }
+libsqlite3-sys = { version = "0.39", features = ["bundled"] }
 # Hub service (feature = "hub"). rusqlite is pinned to the same line
-# matrix-sdk resolves (rusqlite 0.40 -> libsqlite3-sys 0.38) so only one
+# matrix-sdk resolves (rusqlite 0.41 -> libsqlite3-sys 0.39) so only one
 # native sqlite3 links entry exists in the graph.
 axum = { version = "0.8", features = ["ws"], optional = true }
-rusqlite = { version = "0.40.2", optional = true }
+rusqlite = { version = "0.41.1", optional = true }
 hmac = { version = "0.13", optional = true }
 sha2 = { version = "0.11", optional = true }
 subtle = { version = "2", optional = true }

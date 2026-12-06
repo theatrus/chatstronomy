@@ -12,6 +12,7 @@ pub mod auth;
 pub mod autofocus_delivery;
 pub mod config;
 pub mod db;
+pub mod device_alerts;
 pub mod device_api;
 pub mod device_transport;
 pub mod devices;

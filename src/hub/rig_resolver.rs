@@ -48,7 +48,7 @@ impl HubRigResolver {
         let cameras: Vec<(i64, String)> = self
             .db
             .with_conn(|c| {
-                c.prepare("SELECT d.id, d.name FROM devices d JOIN device_channels r ON r.device_id=d.id WHERE d.owner_id=?1 AND r.guild_id=?2 AND r.channel_id=?3 ORDER BY d.name")?
+                c.prepare("SELECT d.id, d.name FROM devices d JOIN device_channels r ON r.device_id=d.id WHERE d.owner_id=?1 AND d.kind='pier_camera' AND r.guild_id=?2 AND r.channel_id=?3 ORDER BY d.name")?
                     .query_map(
                         rusqlite::params![invocation.user_id as i64, guild as i64, invocation.channel_id as i64],
                         |r| Ok((r.get(0)?, r.get(1)?)),

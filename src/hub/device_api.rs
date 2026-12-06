@@ -34,6 +34,11 @@ pub fn routes() -> Router<HubState> {
             post(super::device_transport::timelapse_upload),
         )
         .route("/api/devices/{id}/snapshot", post(snapshot))
+        .route(
+            "/v1/devices/alerts",
+            post(super::device_alerts::receive)
+                .layer(DefaultBodyLimit::max(super::device_alerts::MAX_BODY)),
+        )
         .layer(DefaultBodyLimit::max(4096))
 }
 
@@ -245,7 +250,7 @@ async fn attach(
         }
         Ok(false) => (
             StatusCode::CONFLICT,
-            "this camera is already attached to that server",
+            "this device is already attached to that server",
         )
             .into_response(),
         Err(e) => internal_error(e),
@@ -357,7 +362,7 @@ async fn add_channel(
     {
         Ok(false) => (
             StatusCode::BAD_REQUEST,
-            "attach the camera to that server first",
+            "attach the device to that server first",
         )
             .into_response(),
         Ok(true) => {
@@ -481,10 +486,9 @@ async fn pair(
     {
         return StatusCode::BAD_REQUEST.into_response();
     }
-    let DeviceKind::PierCamera = body.kind;
     match state
         .db
-        .pair_device(&body.pairing_token, body.installation_id)
+        .pair_device(&body.pairing_token, body.installation_id, body.kind)
     {
         Ok(Some((id, credential))) => {
             state.device_connections.disconnect(id);
