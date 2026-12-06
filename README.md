@@ -238,6 +238,8 @@ executables also expose both notices with `chatstronomy licenses`.
 - `src/chat_updater.rs` — state reconciliation and chat notifications
 - `src/plugin_runtime.rs` — secure local runtime bootstrap from the plugin
 - `contracts/direct/` — published Direct protocol fixtures
+- `tests/fixtures/nina/` — sample N.I.N.A. payloads used by runtime tests
+- `examples/` — runnable Rust examples
 
 The Direct transport is outbound-only from N.I.N.A. and exposes semantic read
 queries and typed commands. It does not open an observatory HTTP listener.

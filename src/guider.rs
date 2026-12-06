@@ -241,8 +241,8 @@ mod tests {
 
     #[test]
     fn test_parse_guider_graph_file() {
-        let json = std::fs::read_to_string("example_guider_graph.json").unwrap();
-        let parsed: GuiderGraphResponse = serde_json::from_str(&json).unwrap();
+        let json = include_str!("../tests/fixtures/nina/example_guider_graph.json");
+        let parsed: GuiderGraphResponse = serde_json::from_str(json).unwrap();
         assert!(parsed.success);
         let history = &parsed.response;
         assert!(history.has_graph_data());
@@ -261,7 +261,7 @@ mod tests {
         assert!(GuideStepsHistory::is_dither_step(&history.guide_steps[2]));
         assert!(!GuideStepsHistory::is_dither_step(&history.guide_steps[0]));
 
-        let mut numeric = serde_json::from_str::<GuiderGraphResponse>(&json).unwrap();
+        let mut numeric = serde_json::from_str::<GuiderGraphResponse>(json).unwrap();
         numeric.response.guide_steps[0].dither = serde_json::json!(0.01);
         numeric.response.guide_steps[1].dither = serde_json::json!("NaN");
         assert!(GuideStepsHistory::is_dither_step(

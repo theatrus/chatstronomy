@@ -538,10 +538,13 @@ impl AutofocusData {
 mod tests {
     use super::*;
 
+    const NINA_REPORT: &str = include_str!("../tests/fixtures/nina/example_last_af.json");
+    const MODERN_HOCUS_REPORT: &str =
+        include_str!("../tests/fixtures/nina/example_last_af_hocus_modern.json");
+
     #[test]
     fn test_parse_autofocus_response() {
-        let json_content = std::fs::read_to_string("example_last_af.json").unwrap();
-        let response: AutofocusResponse = serde_json::from_str(&json_content).unwrap();
+        let response: AutofocusResponse = serde_json::from_str(NINA_REPORT).unwrap();
 
         // Test basic response structure
         assert_eq!(response.status_code, 200);
@@ -589,8 +592,7 @@ mod tests {
 
     #[test]
     fn test_autofocus_response_methods() {
-        let json_content = std::fs::read_to_string("example_last_af.json").unwrap();
-        let response: AutofocusResponse = serde_json::from_str(&json_content).unwrap();
+        let response: AutofocusResponse = serde_json::from_str(NINA_REPORT).unwrap();
 
         // Test convenience methods
         // Test R-squared analysis
@@ -603,8 +605,7 @@ mod tests {
 
     #[test]
     fn test_autofocus_data_analysis() {
-        let json_content = std::fs::read_to_string("example_last_af.json").unwrap();
-        let response: AutofocusResponse = serde_json::from_str(&json_content).unwrap();
+        let response: AutofocusResponse = serde_json::from_str(NINA_REPORT).unwrap();
         let af_data = &response.response;
 
         // Test focus range analysis
@@ -624,8 +625,8 @@ mod tests {
 
     #[test]
     fn test_parse_autofocus_response_2() {
-        let json_content = std::fs::read_to_string("example_last_af_2.json").unwrap();
-        let response: AutofocusResponse = serde_json::from_str(&json_content).unwrap();
+        let json_content = include_str!("../tests/fixtures/nina/example_last_af_2.json");
+        let response: AutofocusResponse = serde_json::from_str(json_content).unwrap();
 
         // Test basic response structure
         assert_eq!(response.status_code, 200);
@@ -685,8 +686,7 @@ mod tests {
 
     #[test]
     fn native_nina_decimal_focus_positions_are_accepted() {
-        let json_content = std::fs::read_to_string("example_last_af.json").unwrap();
-        let mut value: serde_json::Value = serde_json::from_str(&json_content).unwrap();
+        let mut value: serde_json::Value = serde_json::from_str(NINA_REPORT).unwrap();
         value["Response"]["InitialFocusPoint"]["Position"] = serde_json::json!(4092.0);
         value["Response"]["CalculatedFocusPoint"]["Position"] = serde_json::json!(4068.0);
         value["Response"]["PreviousFocusPoint"]["Position"] = serde_json::json!(4068.0);
@@ -700,8 +700,7 @@ mod tests {
 
     #[test]
     fn modern_hocus_focus_fractional_positions_keep_full_precision() {
-        let json_content = std::fs::read_to_string("example_last_af_hocus_modern.json").unwrap();
-        let response: AutofocusResponse = serde_json::from_str(&json_content).unwrap();
+        let response: AutofocusResponse = serde_json::from_str(MODERN_HOCUS_REPORT).unwrap();
         let encoded = serde_json::to_value(&response.response.calculated_focus_point).unwrap();
         assert_eq!(encoded["Position"].as_f64(), Some(4188.955065493704));
         let data = &response.response;
@@ -754,8 +753,7 @@ mod tests {
 
     #[test]
     fn hocus_fit_model_accepts_string_and_unknown_future_codes() {
-        let json_content = std::fs::read_to_string("example_last_af_hocus_modern.json").unwrap();
-        let mut value: serde_json::Value = serde_json::from_str(&json_content).unwrap();
+        let mut value: serde_json::Value = serde_json::from_str(MODERN_HOCUS_REPORT).unwrap();
         value["Response"]["HyperbolicFitModelChosen"] = serde_json::json!("Smooth Blend");
         let named: AutofocusResponse = serde_json::from_value(value.clone()).unwrap();
         assert_eq!(
@@ -783,8 +781,7 @@ mod tests {
 
     #[test]
     fn selected_fit_quality_matches_every_nina_feedback_mode() {
-        let json_content = std::fs::read_to_string("example_last_af.json").unwrap();
-        let response: AutofocusResponse = serde_json::from_str(&json_content).unwrap();
+        let response: AutofocusResponse = serde_json::from_str(NINA_REPORT).unwrap();
         let cases = [
             ("TRENDLINES", 2, 1),
             ("PARABOLIC", 1, 1),
@@ -825,8 +822,7 @@ mod tests {
 
     #[test]
     fn hocus_validation_flags_distinguish_measured_and_estimated_feedback() {
-        let json_content = std::fs::read_to_string("example_last_af_hocus_modern.json").unwrap();
-        let mut response: AutofocusResponse = serde_json::from_str(&json_content).unwrap();
+        let mut response: AutofocusResponse = serde_json::from_str(MODERN_HOCUS_REPORT).unwrap();
         response.response.initial_hfr_measured = Some(false);
         response.response.final_hfr_source = Some("fitted_estimate".to_string());
         response.response.initial_focus_point.value = 0.0;
@@ -841,16 +837,14 @@ mod tests {
 
     #[test]
     fn blank_hocus_filter_has_a_nonempty_chat_label() {
-        let json_content = std::fs::read_to_string("example_last_af_hocus_modern.json").unwrap();
-        let mut response: AutofocusResponse = serde_json::from_str(&json_content).unwrap();
+        let mut response: AutofocusResponse = serde_json::from_str(MODERN_HOCUS_REPORT).unwrap();
         response.response.filter = "  ".to_string();
         assert_eq!(response.response.filter_name(), "No filter");
     }
 
     #[test]
     fn unavailable_hocus_enrichment_falls_back_without_rejecting_the_report() {
-        let json_content = std::fs::read_to_string("example_last_af_hocus_modern.json").unwrap();
-        let mut value: serde_json::Value = serde_json::from_str(&json_content).unwrap();
+        let mut value: serde_json::Value = serde_json::from_str(MODERN_HOCUS_REPORT).unwrap();
         value["Response"]["AcceptedStarCountMin"] = serde_json::json!(-1);
         value["Response"]["AcceptedStarCountMax"] = serde_json::json!(-1);
         value["Response"]["HyperbolicMinimumStdError"] = serde_json::json!("NaN");
@@ -877,16 +871,14 @@ mod tests {
 
     #[test]
     fn focus_point_positions_must_be_finite() {
-        let json_content = std::fs::read_to_string("example_last_af_hocus_modern.json").unwrap();
-        let mut value: serde_json::Value = serde_json::from_str(&json_content).unwrap();
+        let mut value: serde_json::Value = serde_json::from_str(MODERN_HOCUS_REPORT).unwrap();
         value["Response"]["CalculatedFocusPoint"]["Position"] = serde_json::json!("NaN");
         assert!(serde_json::from_value::<AutofocusResponse>(value).is_err());
     }
 
     #[test]
     fn unavailable_autofocus_measurements_keep_their_nonfinite_meaning() {
-        let json_content = std::fs::read_to_string("example_last_af_hocus_modern.json").unwrap();
-        let mut value: serde_json::Value = serde_json::from_str(&json_content).unwrap();
+        let mut value: serde_json::Value = serde_json::from_str(MODERN_HOCUS_REPORT).unwrap();
         value["Response"]["Temperature"] = serde_json::json!("NaN");
         value["Response"]["InitialFocusPoint"]["Error"] = serde_json::json!("-Infinity");
         value["Response"]["CalculatedFocusPoint"]["Error"] = serde_json::json!("Infinity");

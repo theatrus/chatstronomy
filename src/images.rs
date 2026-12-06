@@ -295,8 +295,10 @@ mod tests {
 
     #[test]
     fn additive_capture_fields_accept_legacy_missing_and_unknown_values() {
-        let mut value: serde_json::Value =
-            serde_json::from_str(include_str!("../example_image-history.json")).unwrap();
+        let mut value: serde_json::Value = serde_json::from_str(include_str!(
+            "../tests/fixtures/nina/example_image-history.json"
+        ))
+        .unwrap();
         let legacy: ImageHistoryResponse = serde_json::from_value(value.clone()).unwrap();
         assert!(legacy.image_statistics.is_none());
         assert!(legacy.response[0].focuser_temperature.is_none());
@@ -517,49 +519,40 @@ mod tests {
 
     #[test]
     fn test_load_image_history_from_file() {
-        // Test loading the example image history file if it exists
-        if let Ok(json_content) = std::fs::read_to_string("example_image-history.json") {
-            let images: Result<ImageHistoryResponse, _> = serde_json::from_str(&json_content);
-            assert!(
-                images.is_ok(),
-                "Should be able to parse example_image-history.json"
-            );
+        let json_content = include_str!("../tests/fixtures/nina/example_image-history.json");
+        let images: ImageHistoryResponse =
+            serde_json::from_str(json_content).expect("valid example_image-history.json fixture");
+        assert!(images.success, "Images should indicate success");
+        assert_eq!(images.status_code, 200, "Should have status code 200");
+        assert!(!images.response.is_empty(), "Should have images");
 
-            let images = images.unwrap();
-            assert!(images.success, "Images should indicate success");
-            assert_eq!(images.status_code, 200, "Should have status code 200");
-            assert!(!images.response.is_empty(), "Should have images");
+        println!("Found {} images in example file", images.response.len());
 
-            println!("Found {} images in example file", images.response.len());
+        // Test image analysis
+        let stats = images.get_session_stats();
+        println!("Session stats:\n{stats}");
 
-            // Test image analysis
-            let stats = images.get_session_stats();
-            println!("Session stats:\n{stats}");
+        let type_counts = images.count_images_by_type();
+        println!("Image type counts: {type_counts:?}");
 
-            let type_counts = images.count_images_by_type();
-            println!("Image type counts: {type_counts:?}");
+        let filter_counts = images.count_images_by_filter();
+        println!("Filter counts: {filter_counts:?}");
 
-            let filter_counts = images.count_images_by_filter();
-            println!("Filter counts: {filter_counts:?}");
+        let light_frames = images.get_light_frames();
+        println!("Found {} light frames", light_frames.len());
 
-            let light_frames = images.get_light_frames();
-            println!("Found {} light frames", light_frames.len());
+        let calibration = images.get_calibration_frames();
+        println!("Found {} calibration frames", calibration.len());
 
-            let calibration = images.get_calibration_frames();
-            println!("Found {} calibration frames", calibration.len());
-
-            // Test temperature range
-            if !images.response.is_empty() {
-                let temperatures: Vec<f64> =
-                    images.response.iter().map(|img| img.temperature).collect();
-                let min_temp = temperatures.iter().fold(f64::INFINITY, |a, &b| a.min(b));
-                let max_temp = temperatures
-                    .iter()
-                    .fold(f64::NEG_INFINITY, |a, &b| a.max(b));
-                println!("Temperature range: {min_temp:.1}°C to {max_temp:.1}°C");
-            }
-        } else {
-            println!("example_image-history.json not found, skipping file test");
+        // Test temperature range
+        if !images.response.is_empty() {
+            let temperatures: Vec<f64> =
+                images.response.iter().map(|img| img.temperature).collect();
+            let min_temp = temperatures.iter().fold(f64::INFINITY, |a, &b| a.min(b));
+            let max_temp = temperatures
+                .iter()
+                .fold(f64::NEG_INFINITY, |a, &b| a.max(b));
+            println!("Temperature range: {min_temp:.1}°C to {max_temp:.1}°C");
         }
     }
 

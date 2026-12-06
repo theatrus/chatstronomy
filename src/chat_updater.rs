@@ -6285,9 +6285,9 @@ mod tests {
                 });
             }
             let fixture = if self.hocus_response {
-                include_str!("../example_last_af_hocus_modern.json")
+                include_str!("../tests/fixtures/nina/example_last_af_hocus_modern.json")
             } else {
-                include_str!("../example_last_af.json")
+                include_str!("../tests/fixtures/nina/example_last_af.json")
             };
             Ok(serde_json::from_str(fixture).expect("valid autofocus fixture"))
         }
@@ -6447,7 +6447,8 @@ mod tests {
         }
 
         fn report() -> AutofocusResponse {
-            serde_json::from_str(include_str!("../example_last_af.json")).unwrap()
+            serde_json::from_str(include_str!("../tests/fixtures/nina/example_last_af.json"))
+                .unwrap()
         }
 
         fn completion() -> Event {
@@ -8571,7 +8572,7 @@ mod tests {
     #[test]
     fn fully_offsetless_legacy_scheduler_timestamps_are_deterministic_utc() {
         // This is the exact timestamp shape retained in
-        // example_event-history_2.json by the legacy ninaAPI Target Scheduler
+        // tests/fixtures/nina/example_event-history_2.json by the legacy ninaAPI Target Scheduler
         // integration: both the event and scheduled end omit an offset.
         let parsed = parse_nina_timestamp_with_context(
             "2025-08-17T05:51:20.6380468",
@@ -8983,8 +8984,10 @@ mod tests {
     }
 
     fn statistics_frame(at: DateTime<Utc>) -> ImageMetadata {
-        let history: ImageHistoryResponse =
-            serde_json::from_str(include_str!("../example_image-history.json")).unwrap();
+        let history: ImageHistoryResponse = serde_json::from_str(include_str!(
+            "../tests/fixtures/nina/example_image-history.json"
+        ))
+        .unwrap();
         let mut image = history.response.into_iter().next().unwrap();
         image.image_type = "LIGHT".into();
         image.date = at.to_rfc3339();

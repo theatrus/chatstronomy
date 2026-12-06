@@ -198,48 +198,39 @@ mod tests {
 
     #[test]
     fn test_mount_info_deserialization() {
-        // Test parsing the example mount info JSON file if it exists
-        if let Ok(json_content) = std::fs::read_to_string("example_equipment_mount_info.json") {
-            let mount_info: Result<MountInfoResponse, _> = serde_json::from_str(&json_content);
-            assert!(
-                mount_info.is_ok(),
-                "Should be able to parse example_equipment_mount_info.json"
-            );
+        let json_content = include_str!("../tests/fixtures/nina/example_equipment_mount_info.json");
+        let mount_info: MountInfoResponse = serde_json::from_str(json_content)
+            .expect("valid example_equipment_mount_info.json fixture");
+        assert!(mount_info.success, "Mount info should indicate success");
+        assert_eq!(mount_info.status_code, 200, "Should have status code 200");
 
-            let mount_info = mount_info.unwrap();
-            assert!(mount_info.success, "Mount info should indicate success");
-            assert_eq!(mount_info.status_code, 200, "Should have status code 200");
+        // Test some specific fields from the example
+        assert!(mount_info.is_connected());
+        assert!(mount_info.is_tracking());
+        assert!(!mount_info.is_parked());
+        assert!(!mount_info.is_slewing());
 
-            // Test some specific fields from the example
-            assert!(mount_info.is_connected());
-            assert!(mount_info.is_tracking());
-            assert!(!mount_info.is_parked());
-            assert!(!mount_info.is_slewing());
+        // Test coordinate parsing
+        let (ra, dec) = mount_info.get_coordinates();
+        assert_eq!(ra, "20:02:45");
+        assert!(dec.contains("35°"));
 
-            // Test coordinate parsing
-            let (ra, dec) = mount_info.get_coordinates();
-            assert_eq!(ra, "20:02:45");
-            assert!(dec.contains("35°"));
+        // Test time to meridian flip
+        let flip_time = mount_info.get_time_to_meridian_flip_hours();
+        assert!(flip_time > 0.0);
 
-            // Test time to meridian flip
-            let flip_time = mount_info.get_time_to_meridian_flip_hours();
-            assert!(flip_time > 0.0);
+        // Test site info
+        let (lat, lon, elev) = mount_info.get_site_info();
+        assert!((lat - 38.661).abs() < 0.001);
+        assert!((lon - (-121.166)).abs() < 0.001);
+        assert_eq!(elev, 100);
 
-            // Test site info
-            let (lat, lon, elev) = mount_info.get_site_info();
-            assert!((lat - 38.661).abs() < 0.001);
-            assert!((lon - (-121.166)).abs() < 0.001);
-            assert_eq!(elev, 100);
-
-            println!("Mount info parsed successfully:");
-            println!("  Connected: {}", mount_info.is_connected());
-            println!("  Tracking: {}", mount_info.is_tracking());
-            println!("  Coordinates: {ra} {dec}");
-            println!("  Time to flip: {flip_time:.3}h");
-            println!("  Side of pier: {}", mount_info.get_side_of_pier());
-        } else {
-            println!("example_equipment_mount_info.json not found, skipping file test");
-        }
+        println!("Mount info parsed successfully:");
+        println!("  Connected: {}", mount_info.is_connected());
+        println!("  Tracking: {}", mount_info.is_tracking());
+        println!("  Coordinates: {ra} {dec}");
+        println!("  Time to flip: {flip_time:.3}h");
+        println!("  Side of pier: {}", mount_info.get_side_of_pier());
     }
 
     #[test]
@@ -341,8 +332,10 @@ mod tests {
 
     #[test]
     fn private_mount_snapshots_may_omit_location_derived_fields() {
-        let mut value: serde_json::Value =
-            serde_json::from_str(include_str!("../example_equipment_mount_info.json")).unwrap();
+        let mut value: serde_json::Value = serde_json::from_str(include_str!(
+            "../tests/fixtures/nina/example_equipment_mount_info.json"
+        ))
+        .unwrap();
         let response = value["Response"].as_object_mut().unwrap();
         for field in [
             "SiteLatitude",
@@ -377,8 +370,10 @@ mod tests {
 
     #[test]
     fn redaction_marker_hides_location_derived_mount_fields() {
-        let mut value: serde_json::Value =
-            serde_json::from_str(include_str!("../example_equipment_mount_info.json")).unwrap();
+        let mut value: serde_json::Value = serde_json::from_str(include_str!(
+            "../tests/fixtures/nina/example_equipment_mount_info.json"
+        ))
+        .unwrap();
         value["Response"]["LocationRedacted"] = serde_json::Value::Bool(true);
 
         let mount: MountInfoResponse = serde_json::from_value(value)

@@ -2780,35 +2780,26 @@ mod tests {
 
     #[test]
     fn test_load_event_history_from_file() {
-        // Test loading the example event history file if it exists
-        if let Ok(json_content) = std::fs::read_to_string("example_event-history.json") {
-            let events: Result<EventHistoryResponse, _> = serde_json::from_str(&json_content);
-            assert!(
-                events.is_ok(),
-                "Should be able to parse example_event-history.json"
-            );
+        let json_content = include_str!("../tests/fixtures/nina/example_event-history.json");
+        let events: EventHistoryResponse =
+            serde_json::from_str(json_content).expect("valid example_event-history.json fixture");
+        assert!(events.success, "Events should indicate success");
+        assert_eq!(events.status_code, 200, "Should have status code 200");
+        assert!(!events.response.is_empty(), "Should have events");
 
-            let events = events.unwrap();
-            assert!(events.success, "Events should indicate success");
-            assert_eq!(events.status_code, 200, "Should have status code 200");
-            assert!(!events.response.is_empty(), "Should have events");
+        println!("Found {} events in example file", events.response.len());
 
-            println!("Found {} events in example file", events.response.len());
+        // Test event analysis
+        let counts = events.count_events_by_type();
+        println!("Event type counts: {counts:?}");
 
-            // Test event analysis
-            let counts = events.count_events_by_type();
-            println!("Event type counts: {counts:?}");
+        let filter_changes = events.get_filterwheel_changes();
+        println!("Found {} filter wheel changes", filter_changes.len());
 
-            let filter_changes = events.get_filterwheel_changes();
-            println!("Found {} filter wheel changes", filter_changes.len());
+        let image_saves = events.get_image_saves();
+        println!("Found {} image saves", image_saves.len());
 
-            let image_saves = events.get_image_saves();
-            println!("Found {} image saves", image_saves.len());
-
-            let autofocus_events = events.get_events_by_type(event_types::AUTOFOCUS_FINISHED);
-            println!("Found {} autofocus events", autofocus_events.len());
-        } else {
-            println!("example_event-history.json not found, skipping file test");
-        }
+        let autofocus_events = events.get_events_by_type(event_types::AUTOFOCUS_FINISHED);
+        println!("Found {} autofocus events", autofocus_events.len());
     }
 }
