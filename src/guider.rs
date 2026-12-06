@@ -261,7 +261,7 @@ mod tests {
         assert!(GuideStepsHistory::is_dither_step(&history.guide_steps[2]));
         assert!(!GuideStepsHistory::is_dither_step(&history.guide_steps[0]));
 
-        let mut numeric = serde_json::from_str::<GuiderGraphResponse>(&json).unwrap();
+        let mut numeric = serde_json::from_str::<GuiderGraphResponse>(json).unwrap();
         numeric.response.guide_steps[0].dither = serde_json::json!(0.01);
         numeric.response.guide_steps[1].dither = serde_json::json!("NaN");
         assert!(GuideStepsHistory::is_dither_step(
