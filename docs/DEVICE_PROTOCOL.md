@@ -405,14 +405,14 @@ Content-Type: application/json
 }
 ```
 
-Kinds are `frames_turning_bad`, `goal_reached` and `test`. The title is at most
-200 printable characters and the message at most 2000, with line breaks
-allowed. `occurred_at` is the newest frame's capture time and must be within
-the last 24 hours. `profile_id` is the N.I.N.A. profile GUID of the rig the
-alert is about, with or without braces. `link` is shown as the message's title
-link; the Hub never fetches it. `jpeg_base64` is an optional preview of the
-newest frame with the same envelope limits as camera images. Unknown fields are
-rejected.
+Kinds are `frames_turning_bad`, `goal_reached`, `stacks_refreshed` and
+`test`. The title is at most 200 printable characters and the message at most
+2000, with line breaks allowed. `occurred_at` is when PSF Guard raised the
+alert and must be within the last 24 hours. `profile_id` is the N.I.N.A.
+profile GUID of the rig the alert is about, with or without braces. `link` is
+shown as the message's title link; the Hub never fetches it. `jpeg_base64` is
+an optional picture, such as the newest frame or the refreshed stack, with the
+same envelope limits as camera images. Unknown fields are rejected.
 
 Where an alert posts:
 
