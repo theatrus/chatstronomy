@@ -405,8 +405,10 @@ Content-Type: application/json
 }
 ```
 
-Kinds are `frames_turning_bad`, `goal_reached`, `stacks_refreshed` and
-`test`. The title is at most 200 printable characters and the message at most
+Kinds are `frames_turning_bad`, `goal_reached`, `stacks_refreshed`,
+`message` and `test`. `message` is for any alert without a kind of its own,
+such as a rig's plan for tonight: the Hub posts its title, text, link and
+picture as it does for the other kinds. Any other kind is rejected. The title is at most 200 printable characters and the message at most
 2000, with line breaks allowed. `occurred_at` is when PSF Guard raised the
 alert and must be within the last 24 hours. `profile_id` is the N.I.N.A.
 profile GUID of the rig the alert is about, with or without braces. `link` is
