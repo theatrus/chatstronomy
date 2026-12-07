@@ -41,6 +41,10 @@ pub enum AlertKind {
     GoalReached,
     /// A night's frames were stacked: one target, or a summary of several.
     StacksRefreshed,
+    /// Any other message PSF Guard sends, such as a rig's plan for tonight.
+    /// It posts like any alert, so PSF Guard can add alerts without a Hub
+    /// release.
+    Message,
     /// Sent from PSF Guard's Send test button.
     Test,
 }

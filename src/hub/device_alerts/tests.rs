@@ -328,6 +328,28 @@ async fn a_stacks_refreshed_summary_posts_like_any_alert() {
 }
 
 #[tokio::test]
+async fn a_generic_message_posts_like_any_alert_and_an_unknown_kind_is_refused() {
+    let h = harness().await;
+    let mut body = alert(Some(PROFILE));
+    body["kind"] = json!("message");
+    body["title"] = json!("Tonight on Ridge 130: M31, NGC 2244");
+    body["message"] = json!(
+        "Dark from 18:00 to 05:30 PST (11h 30m). Moon 43% lit.\n18:10–22:00 M31: Ha 24 × 300 s"
+    );
+    assert_eq!(h.send(&body).await.1["status"], "delivered");
+    assert_eq!(h.channels(), vec![300]);
+    let posted = h.body(300);
+    assert!(posted.contains("Tonight on Ridge 130: M31, NGC 2244"));
+    assert!(posted.contains("18:10–22:00 M31"));
+
+    // A kind the Hub does not know is not posted as a message.
+    body["event_id"] = json!(Uuid::new_v4());
+    body["kind"] = json!("tonights_plan");
+    assert_ne!(h.send(&body).await.1["status"], "delivered");
+    assert_eq!(h.channels(), vec![300]);
+}
+
+#[tokio::test]
 async fn malformed_or_stale_alerts_are_refused_without_posting() {
     let h = harness().await;
     let mut stale = alert(Some(PROFILE));
