@@ -3321,11 +3321,10 @@ dependencies = [
 
 [[package]]
 name = "rizzma"
-version = "1.13.4"
+version = "1.14.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8cb5e6f87c507183cd6679b99e50759b4918ac1d26cc5db6a6b44bfbc9f635c5"
+checksum = "2acc7f7c1e42084cc51d6f7a2f517cc61f226a4772b710232ab7f5dda44c7ce9"
 dependencies = [
- "base64 0.22.1",
  "chrono",
  "png",
  "serde",
